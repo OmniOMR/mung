@@ -4,16 +4,17 @@ from pathlib import Path
 from typing import Optional
 
 from mung import NotationGraph
-from .utils import is_uuid_pair
-from .score_graph.load.from_mung import MuNG_LoadEngine
+
+from .logger import logger
+from .preprocessing.mung_path_loader import _get_name, load_mung_paths
+from .preprocessing.pipeline import MuNGPreprocessingPipeline
 from .score_graph.export.to_musicxml import (
+    ErrorHandlingSettings,
     MusicXML_ExportEngine,
     MusicXMLExportSettings,
-    ErrorHandlingSettings,
 )
-from .preprocessing.pipeline import MuNGPreprocessingPipeline
-from .preprocessing.mung_path_loader import load_mung_paths, _get_name
-
+from .score_graph.load.from_mung import MuNG_LoadEngine
+from .utils import is_uuid_pair
 
 DEFAULT_LOCAL_DIR_UFAL: Path = Path(
     "/home/mayer/public_html/mung-studio-simple-php-backend/documents"
@@ -39,7 +40,11 @@ def parse_args() -> argparse.Namespace:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
-    parser.add_argument("input", type=str, help="Input MuNG file to process")
+    parser.add_argument(
+        "input",
+        type=str,
+        help="Input MuNG file to process",
+    )
 
     parser.add_argument(
         "--log-level",
@@ -60,14 +65,28 @@ def parse_args() -> argparse.Namespace:
         help="Shorthand for --log-level WARNING",
     )
 
-    parser.add_argument("--output", "-o", help="Output file or dir")
+    parser.add_argument(
+        "--output",
+        "-o",
+        help="Output file or dir",
+    )
+    parser.add_argument(
+        "--save-preprocessed",
+        help="Save preprocessed MuNG to output before conversion",
+        action="store_true",
+    )
     parser.add_argument(
         "--skip-broken-measure",
         action="store_true",
         help="Skips broken measures in export",
     )
 
-    return parser.parse_args()
+    args = parser.parse_args()
+
+    if args.save_preprocessed and args.output is None:
+        logger.warning("--save-preprocessed needs specified --output")
+
+    return args
 
 
 def process_single_mung_to_musicxml(
@@ -76,6 +95,7 @@ def process_single_mung_to_musicxml(
     pipeline: Optional[MuNGPreprocessingPipeline] = None,
     loader: Optional[MuNG_LoadEngine] = None,
     exporter: Optional[MusicXML_ExportEngine] = None,
+    save_preprocessed: bool = False,
 ) -> None:
     if pipeline is None:
         pipeline = MuNGPreprocessingPipeline()
@@ -86,6 +106,10 @@ def process_single_mung_to_musicxml(
 
     g = NotationGraph.from_file(input_file)
     g = pipeline(g)
+
+    if save_preprocessed and output is not None:
+        g.save_to_file(output.parent / f"prep_{output.stem}.mung")
+
     score = loader.load(g)
 
     if output is not None:
@@ -106,6 +130,7 @@ def process_batch(
     pipeline: Optional[MuNGPreprocessingPipeline] = None,
     loader: Optional[MuNG_LoadEngine] = None,
     exporter: Optional[MusicXML_ExportEngine] = None,
+    save_preprocessed: bool = False,
 ) -> None:
     if pipeline is None:
         pipeline = MuNGPreprocessingPipeline()
@@ -122,7 +147,12 @@ def process_batch(
         if output_dir is not None:
             output_file = output_dir / f"{_get_name(input_file)}.musicxml"
         process_single_mung_to_musicxml(
-            input_file, output_file, pipeline=pipeline, loader=loader, exporter=exporter
+            input_file,
+            output_file,
+            pipeline=pipeline,
+            loader=loader,
+            exporter=exporter,
+            save_preprocessed=save_preprocessed,
         )
 
 
@@ -170,9 +200,19 @@ def main() -> None:
     )
 
     if input_file.suffix == ".txt":
-        process_batch(input_file, args.output, exporter=exporter)
+        process_batch(
+            input_file,
+            args.output,
+            exporter=exporter,
+            save_preprocessed=args.save_preprocessed,
+        )
     else:
-        process_single_mung_to_musicxml(input_file, args.output, exporter=exporter)
+        process_single_mung_to_musicxml(
+            input_file,
+            args.output,
+            exporter=exporter,
+            save_preprocessed=args.save_preprocessed,
+        )
 
 
 if __name__ == "__main__":
