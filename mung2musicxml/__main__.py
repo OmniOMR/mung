@@ -80,6 +80,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Skips broken measures in export",
     )
+    parser.add_argument(
+        "--ignore-unclosed-spanners",
+        action="store_true",
+        help="Allow spanners (ties, slurs, beams etc.) to have no start or ending durable.",
+    )
 
     args = parser.parse_args()
 
@@ -194,7 +199,8 @@ def main() -> None:
     exporter = MusicXML_ExportEngine(
         MusicXMLExportSettings(
             error_handling=ErrorHandlingSettings(
-                skip_broken_measure=args.skip_broken_measure
+                skip_broken_measure=args.skip_broken_measure,
+                permissive_unclosed_spanners=args.ignore_unclosed_spanners,
             )
         )
     )
