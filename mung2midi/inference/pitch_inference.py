@@ -4,11 +4,15 @@ from typing import Optional
 from dataclasses import dataclass
 
 from mung.constants import InferenceEngineConstants as I, ClassNameConstants as C
-from mung import  NotationGraph, Node
+from mung import NotationGraph, Node
 from .pitch import Pitch, Octave, Step, Alter
 from ..logger import logger
 from .clefs_impl import get_clef_data_from_node
-from .ottava_direction_size import compute_ottava_direction_and_size, OTTAVA_SIZE_TO_OCTAVE_MAPPING
+from .ottava_direction_size import (
+    compute_ottava_direction_and_size,
+    OTTAVA_SIZE_TO_OCTAVE_MAPPING,
+)
+from .staffline_delta_from_mask import staffline_delta_from_staff_mask
 
 
 @dataclass(frozen=True)
@@ -75,28 +79,31 @@ class PitchInferenceEngineState(object):
     def __init__(self):
 
         self.base_pitch: int = None
-        '''The MIDI code corresponding to the middle staffline,
-        without modification by key or inline accidentals.'''
+        """The MIDI code corresponding to the middle staffline,
+        without modification by key or inline accidentals."""
 
         self.base_pitch_step: int = None
-        '''The name of the base pitch: C, D, E, etc.'''
+        """The name of the base pitch: C, D, E, etc."""
 
         self.base_pitch_octave: int = None
-        '''The octave where the pitch resides. C4 = c', the middle C.'''
+        """The octave where the pitch resides. C4 = c', the middle C."""
 
         self.current_clef: Node = None
-        '''Holds the clef Node that is currently valid.'''
+        """Holds the clef Node that is currently valid."""
 
         self.current_delta_steps: list[int] = None
-        '''Holds for each staffline delta step (i.e. staffline delta mod 7)
-        the MIDI pitch codes.'''
+        """Holds for each staffline delta step (i.e. staffline delta mod 7)
+        the MIDI pitch codes."""
 
         self.current_clef_delta_shift: int = 0
-        '''If the clef is in a non-standard position, this number is added
-        to the pitch computation delta.'''
+        """If the clef is in a non-standard position, this number is added
+        to the pitch computation delta."""
 
         self.key_accidentals: dict[int, str] = {}
         self.inline_accidentals: dict[int, str] = {}
+
+        """Counts the number of fallbacks used."""
+        self.staffline_delta_from_mask_count: int = 0
 
     def reset(self):
         self.base_pitch = None
@@ -104,29 +111,32 @@ class PitchInferenceEngineState(object):
         self.current_delta_steps = None
         self.key_accidentals = {}
         self.inline_accidentals = {}
+        self.staffline_delta_from_mask_count = 0
 
     def __str__(self):
         lines = list()
-        lines.append('Current pitch inference state:')
-        lines.append('\tbase_pitch: {0}'.format(self.base_pitch))
-        lines.append('\tbase_pitch_step: {0}'.format(self.base_pitch_step))
-        lines.append('\tbase_pitch_octave: {0}'.format(self.base_pitch_octave))
+        lines.append("Current pitch inference state:")
+        lines.append("\tbase_pitch: {0}".format(self.base_pitch))
+        lines.append("\tbase_pitch_step: {0}".format(self.base_pitch_step))
+        lines.append("\tbase_pitch_octave: {0}".format(self.base_pitch_octave))
         if self.current_clef is not None:
-            lines.append('\t_current_clef: {0}'.format(self.current_clef.id))
+            lines.append("\t_current_clef: {0}".format(self.current_clef.id))
         else:
-            lines.append('\t_current_clef: None')
-        lines.append('\t_current_delta_steps: {0}'.format(self.current_delta_steps))
-        lines.append('\t_current_clef_delta_shift: {0}'.format(self.current_clef_delta_shift))
-        lines.append('\tkey_accidentals: {0}'.format(self.key_accidentals))
-        lines.append('\tinline_accidentals: {0}'.format(self.inline_accidentals))
-        return '\n'.join(lines)
+            lines.append("\t_current_clef: None")
+        lines.append("\t_current_delta_steps: {0}".format(self.current_delta_steps))
+        lines.append(
+            "\t_current_clef_delta_shift: {0}".format(self.current_clef_delta_shift)
+        )
+        lines.append("\tkey_accidentals: {0}".format(self.key_accidentals))
+        lines.append("\tinline_accidentals: {0}".format(self.inline_accidentals))
+        return "\n".join(lines)
 
     def init_base_pitch(self, clef: Optional[Node] = None, delta: Optional[int] = None):
         """Initializes the base pitch while taking into account
         the displacement of the clef from its initial position."""
         if clef is None and delta is not None:
             raise ValueError("Cannot specify delta and not specify clef")
-        
+
         self.init_base_pitch_default_staffline(clef)
         if delta is not None:
             assert clef is not None
@@ -139,15 +149,18 @@ class PitchInferenceEngineState(object):
             # so when the computed delta of a G clef is -2,
             # the resulting pitch shift is -2 - (-2) = 0.
             # When the staffline's curl is on the first staff
-            # (French violin) the shift is actually -4 - (-2) = -2. 
-            logger.debug(f"Clef {clef.id} is snapped to a staffline, computed delta: {delta}")
+            # (French violin) the shift is actually -4 - (-2) = -2.
+            logger.debug(
+                f"Clef {clef.id} is snapped to a staffline, computed delta: {delta}"
+            )
             clef_data = get_clef_data_from_node(clef)
             self.current_clef_delta_shift = clef_data.default_staffline_delta - delta
             # Just log that the shift is unexpected.
             if not clef_data.is_common_delta(delta):
-                logger.warning(f"Computed delta {delta} is not in common deltas "
-                               f"for {clef_data.name}: {clef_data.common_staffline_deltas}"
-                               )
+                logger.warning(
+                    f"Computed delta {delta} is not in common deltas "
+                    f"for {clef_data.name}: {clef_data.common_staffline_deltas}"
+                )
         else:
             self.current_clef_delta_shift = 0
 
@@ -171,7 +184,9 @@ class PitchInferenceEngineState(object):
         # according to the change.
         if self.current_clef is not None:
             assert clef is not None
-            transposition_delta = I.clef_change_delta(self.current_clef.class_name, clef.class_name)
+            transposition_delta = I.clef_change_delta(
+                self.current_clef.class_name, clef.class_name
+            )
             if transposition_delta != 0:
                 new_key_accidentals = {
                     (d + transposition_delta) % 7: v
@@ -204,11 +219,12 @@ class PitchInferenceEngineState(object):
         :param number_of_flats: How many flats are there in the key signature?
         """
         if number_of_flats + number_of_sharps > 7:
-            raise ValueError('Cannot deal with key signature that has'
-                             ' more than 7 sharps + flats!')
+            raise ValueError(
+                "Cannot deal with key signature that has more than 7 sharps + flats!"
+            )
 
         if self.base_pitch is None:
-            raise ValueError('Cannot initialize key if base pitch is not known.')
+            raise ValueError("Cannot initialize key if base pitch is not known.")
 
         new_key_accidentals = {}
 
@@ -218,7 +234,7 @@ class PitchInferenceEngineState(object):
         current_clef_data = get_clef_data_from_node(self.current_clef)
         deltas_sharp = current_clef_data.deltas_sharp
         deltas_flat = current_clef_data.deltas_flat
-        
+
         for d in deltas_sharp[:number_of_sharps]:
             new_key_accidentals[d] = C.Accidentals.ACCIDENTAL_SHARP
         for d in deltas_flat[:number_of_flats]:
@@ -248,13 +264,15 @@ class PitchInferenceEngineState(object):
                 case C.Accidentals.ACCIDENTAL_DOUBLE_FLAT:
                     pitch_mod = -2
                 case _:
-                    raise ValueError(f"Unknown pitch mode {self.key_accidentals} for step delta {step_delta}")
+                    raise ValueError(
+                        f"Unknown pitch mode {self.key_accidentals} for step delta {step_delta}"
+                    )
 
         # Inline accidentals override key accidentals.
         if delta in self.inline_accidentals:
             match self.inline_accidentals[delta]:
                 case C.Accidentals.ACCIDENTAL_NATURAL:
-                    logger.debug('Natural at delta = {0}'.format(delta))
+                    logger.debug("Natural at delta = {0}".format(delta))
                     pitch_mod = 0
                 case C.Accidentals.ACCIDENTAL_SHARP:
                     pitch_mod = 1
@@ -265,11 +283,13 @@ class PitchInferenceEngineState(object):
                 case C.Accidentals.ACCIDENTAL_DOUBLE_FLAT:
                     pitch_mod = -2
                 case _:
-                    raise ValueError(f"Unknown pitch mode {self.inline_accidentals} for delta {delta}")
-        
+                    raise ValueError(
+                        f"Unknown pitch mode {self.inline_accidentals} for delta {delta}"
+                    )
+
         assert isinstance(pitch_mod, int) and -2 <= pitch_mod <= 2
 
-        return pitch_mod          
+        return pitch_mod
 
     def pitch(self, delta: int) -> int:
         """Given a staffline delta, returns the current MIDI pitch code.
@@ -288,18 +308,21 @@ class PitchInferenceEngineState(object):
         delta_octave = delta // 7
 
         # From the base pitch and clef:
-        step_pitch = self.base_pitch \
-                     + sum(self.current_delta_steps[:delta_step + 1]) \
-                     + (delta_octave * 12)
+        step_pitch = (
+            self.base_pitch
+            + sum(self.current_delta_steps[: delta_step + 1])
+            + (delta_octave * 12)
+        )
         accidental_pitch = self.accidental(delta)
 
         pitch = step_pitch + accidental_pitch
 
         if self.current_clef_delta_shift != 0:
-            logger.debug('PitchInferenceState: Applied clef-based delta {0},'
-                         ' resulting delta was {1}, pitch {2}'
-                         ''.format(self.current_clef_delta_shift,
-                                   delta, pitch))
+            logger.debug(
+                "PitchInferenceState: Applied clef-based delta {0},"
+                " resulting delta was {1}, pitch {2}"
+                "".format(self.current_clef_delta_shift, delta, pitch)
+            )
 
         return pitch
 
@@ -368,7 +391,7 @@ class PitchInferenceEngine(object):
         # Static temp data from which the pitches are inferred
         if strategy is None:
             strategy = PitchInferenceStrategy()
-        
+
         self.id_to_node_mapping = {}
 
         self.strategy = strategy
@@ -411,6 +434,7 @@ class PitchInferenceEngine(object):
 
     def _collect_previous_staff(self, nodes: list[Node]) -> None:
         from mung2musicxml.preprocessing.instruments import graph_to_instruments
+
         instruments = graph_to_instruments(NotationGraph(nodes))
         self._previous_staff: dict[Node, Node] = dict()
 
@@ -423,14 +447,14 @@ class PitchInferenceEngine(object):
                             prev_staff = previous[-1]
                         else:
                             prev_staff = previous[i]
-                        
+
                         self._previous_staff[staff] = prev_staff
 
                 previous = system
-    
+
     def _get_previous_staff_for_staff(self, staff: Node) -> Optional[Node]:
         return self._previous_staff.get(staff)
-    
+
     def _chain_preceding_nodes_affecting_pitch(self, staff: Node) -> list[Node]:
         """
         Returns a list of clefs and key signatures
@@ -460,15 +484,17 @@ class PitchInferenceEngine(object):
                 sorted(
                     self.staff_to_clef_map[prev_staff.id]
                     + self.staff_to_key_map[prev_staff.id],
-                    key=lambda x: x.left
+                    key=lambda x: x.left,
                 )
             )
 
             prev_staff = self._get_previous_staff_for_staff(prev_staff)
-        
+
         return nodes_affecting_pitch
 
-    def infer_pitches(self, nodes: list[Node], with_names=False, with_pitch_objects=False):
+    def infer_pitches(
+        self, nodes: list[Node], with_names=False, with_pitch_objects=False
+    ):
         """The main workhorse for pitch inference.
         Gets a list of Nodes and for each notehead-type
         symbol, outputs a MIDI code corresponding to the pitch
@@ -545,7 +571,7 @@ class PitchInferenceEngine(object):
             output.append(copy.deepcopy(self.pitch_names))
         if with_pitch_objects:
             output.append(copy.deepcopy(self.pitch_objects))
-        
+
         return tuple(output)
 
     def process_staff(self, staff: Node):
@@ -571,20 +597,22 @@ class PitchInferenceEngine(object):
         # have effect on resulting pitch
         if self.strategy.chain_clefs_and_keys_from_previous_system:
             queue = self._chain_preceding_nodes_affecting_pitch(staff)
-            logger.debug(f"Chaining {len(queue)} symbols affecting pitch from previous systems "
-                         f"for {staff}")
+            logger.debug(
+                f"Chaining {len(queue)} symbols affecting pitch from previous systems "
+                f"for {staff}"
+            )
         else:
             queue = []
-        
+
         # add symbols on staff
         queue: list[Node] = queue + sorted(
             self.staff_to_clef_map[staff.id]
             + self.staff_to_key_map[staff.id]
             + self.staff_to_msep_map[staff.id]
             + self.staff_to_noteheads_map[staff.id],
-            key=lambda x: x.left
+            key=lambda x: x.left,
         )
-        
+
         for q in queue:
             q: Node
             logger.debug(f"Processing staff object {q.class_name} {q.id}")
@@ -596,7 +624,9 @@ class PitchInferenceEngine(object):
             elif q.class_name in I.MEASURE_SEPARATOR_CLASS_NAMES:
                 self.process_measure_separator(q)
             elif q.class_name in I.NOTEHEAD_CLASS_NAMES:
-                p, pn, po = self.process_notehead(q, with_name=True, with_pitch_object=True) # type: ignore
+                p, pn, po = self.process_notehead(
+                    q, with_name=True, with_pitch_object=True
+                )  # type: ignore
                 self.pitches[q.id] = p
                 self.pitch_objects[q.id] = po
                 self.pitches_per_staff[staff.id][q.id] = p
@@ -615,7 +645,9 @@ class PitchInferenceEngine(object):
 
         return self.pitches_per_staff[staff.id]
 
-    def process_notehead(self, notehead: Node, with_name: bool = False, with_pitch_object: bool = False):
+    def process_notehead(
+        self, notehead: Node, with_name: bool = False, with_pitch_object: bool = False
+    ):
         """This is the main workhorse of the pitch inference engine.
 
         :param notehead: The notehead-class Node for which we
@@ -636,12 +668,12 @@ class PitchInferenceEngine(object):
 
             # Corner cases: mistakes and staff breaks
             if len(tied_noteheads) > 2:
-                logger.warning('Tie {0}: joining together more than 2'
-                                 ' noteheads!'.format(t.id))
+                logger.warning(
+                    "Tie {0}: joining together more than 2 noteheads!".format(t.id)
+                )
                 break
             if len(tied_noteheads) < 2:
-                logger.warning('Tie {0}: only one notehead. Staff break?'
-                                ''.format(t.id))
+                logger.warning("Tie {0}: only one notehead. Staff break?".format(t.id))
                 break
 
             left_tied_notehead = min(tied_noteheads, key=lambda x: x.left)
@@ -653,7 +685,7 @@ class PitchInferenceEngine(object):
                     #     return p, pn
                     # else:
                     #     return p
-                    
+
                     output: list = [p]
                     pn = self.pitch_names[left_tied_notehead.id]
                     po = self.pitch_objects[left_tied_notehead.id]
@@ -665,9 +697,11 @@ class PitchInferenceEngine(object):
                     return tuple(output)
 
                 except KeyError:
-                    raise KeyError('Processing tied notehead {0}:'
-                                   ' preceding notehead {1} has no pitch!'
-                                   ''.format(notehead.id, left_tied_notehead.id))
+                    raise KeyError(
+                        "Processing tied notehead {0}:"
+                        " preceding notehead {1} has no pitch!"
+                        "".format(notehead.id, left_tied_notehead.id)
+                    )
 
             # If the condition doesn't hold, then this is the leftward
             # note in the tie, and its pitch needs to be determined.
@@ -688,30 +722,45 @@ class PitchInferenceEngine(object):
         accidentals = self.__children(notehead, I.ACCIDENTAL_CLASS_NAMES)
 
         if len(accidentals) > 0:
-            logger.debug(f"Found {len(accidentals)} accidental for {notehead.class_name} {notehead.id}")
+            logger.debug(
+                f"Found {len(accidentals)} accidental for {notehead.class_name} {notehead.id}"
+            )
 
             # Sanity checks
             if len(accidentals) > 2:
-                self.__warning_or_error('More than two accidentals attached to notehead'
-                                        ' {0}'.format(notehead.id))
+                self.__warning_or_error(
+                    "More than two accidentals attached to notehead {0}".format(
+                        notehead.id
+                    )
+                )
             elif len(accidentals) == 2:
-                naturals = [a for a in accidentals if a.class_name == C.Accidentals.ACCIDENTAL_NATURAL]
-                non_naturals = [a for a in accidentals if a.class_name != C.Accidentals.ACCIDENTAL_NATURAL]
+                naturals = [
+                    a
+                    for a in accidentals
+                    if a.class_name == C.Accidentals.ACCIDENTAL_NATURAL
+                ]
+                non_naturals = [
+                    a
+                    for a in accidentals
+                    if a.class_name != C.Accidentals.ACCIDENTAL_NATURAL
+                ]
                 if len(naturals) == 0:
-                    self.__warning_or_error('More than one non-natural accidental'
-                                            ' attached to notehead {0}'
-                                            ''.format(notehead.id))
+                    self.__warning_or_error(
+                        "More than one non-natural accidental"
+                        " attached to notehead {0}"
+                        "".format(notehead.id)
+                    )
 
                 if len(non_naturals) == 0:
-                    self.__warning_or_error('Two naturals attached to one notehead {0}'
-                                            ''.format(notehead.id))
+                    self.__warning_or_error(
+                        "Two naturals attached to one notehead {0}".format(notehead.id)
+                    )
                     self.pitch_state.set_inline_accidental(delta, naturals[0])
                 else:
                     self.pitch_state.set_inline_accidental(delta, non_naturals[0])
 
             elif len(accidentals) == 1:
                 self.pitch_state.set_inline_accidental(delta, accidentals[0])
-
 
         # Get the actual pitch
         # --------------------
@@ -724,24 +773,25 @@ class PitchInferenceEngine(object):
         if len(ottavas) > 0:
             logger.debug(f"Found {len(ottavas)} for {notehead}")
             if len(ottavas) > 1:
-                logger.warning(f"Multiple ottavas found for {notehead}, will use one with lower id")
+                logger.warning(
+                    f"Multiple ottavas found for {notehead}, will use one with lower id"
+                )
             ottava = min(ottavas, key=lambda o: o.id)
             ottava_texts = self.__children(ottava, [C.Octaves.OTTAVA])
             ottava_text: Node | None = None
             if len(ottava_texts) > 0:
                 ottava_text = ottava_texts[0]
-                
+
             direction, size = compute_ottava_direction_and_size(
                 ottava=ottava,
                 durables=self.__parents(ottava, I.CLASSES_BEARING_DURATIONS),
-                ottava_text=ottava_text
+                ottava_text=ottava_text,
             )
             octave = OTTAVA_SIZE_TO_OCTAVE_MAPPING[size]
 
             # Add ottava delta
             p += direction * octave * 12
             po = Pitch(Octave(po.octave + direction * octave), po.step, po.alter)
-            
 
         if with_name:
             output.append(po.to_tuple_repr())
@@ -756,28 +806,30 @@ class PitchInferenceEngine(object):
         Accounts for leger lines.
         """
         current_staff = self.__children(notehead, [C.Staves.STAFF])[0]
-        staffline_objects = self.__children(notehead,
-                                            I.STAFFLINE_CLASS_NAMES)
+        staffline_objects = self.__children(notehead, I.STAFFLINE_CLASS_NAMES)
 
         lls = self.__children(notehead, [C.NoteheadAttachments.LEGER_LINE])
 
         if len(staffline_objects) != 0 and len(lls) != 0:
-            logger.warning(f"{notehead} is connected both to staff line/space and leger line")
-        
+            logger.warning(
+                f"{notehead} is connected both to staff line/space and leger line"
+            )
+
         # Leger lines
         # ------------
         if len(lls) > 0:
-
             # Processing leger lines:
             #  - count leger lines
             n_lls = len(lls)
             if n_lls == 0:
-                raise ValueError('Notehead with no staffline or staffspace,'
-                                 ' but also no leger lines: {0}'
-                                 ''.format(notehead))
+                raise ValueError(
+                    "Notehead with no staffline or staffspace,"
+                    " but also no leger lines: {0}"
+                    "".format(notehead)
+                )
 
             #  Determine: is notehead above or below staff?
-            is_above_staff = (notehead.vertical_center < current_staff.vertical_center)
+            is_above_staff = notehead.vertical_center < current_staff.vertical_center
 
             #  Determine: is notehead on/next to (closest) leger line?
             #    This needs to be done *after* we know whether the notehead
@@ -785,7 +837,12 @@ class PitchInferenceEngine(object):
             #    then it would be weird to find out it is in the
             #    mini-staffspace *below* the closest leger line,
             #    signalling a mistake in the data.
-            closest_ll = min(lls, key=lambda x: (x.top - notehead.top) ** 2 + (x.bottom - notehead.bottom) ** 2)
+            closest_ll = min(
+                lls,
+                key=lambda x: (
+                    (x.top - notehead.top) ** 2 + (x.bottom - notehead.bottom) ** 2
+                ),
+            )
 
             # Determining whether the notehead is on a leger
             # line or in the adjacent temp staffspace.
@@ -814,8 +871,10 @@ class PitchInferenceEngine(object):
                     dtop = closest_ll.top - notehead.top
                     dbottom = notehead.bottom - closest_ll.bottom
 
-                    if min(dtop, dbottom) / max(dtop, dbottom) \
-                            < I.ON_STAFFLINE_RATIO_THRESHOLD:
+                    if (
+                        min(dtop, dbottom) / max(dtop, dbottom)
+                        < I.ON_STAFFLINE_RATIO_THRESHOLD
+                    ):
                         on_leger_line = False
 
                         # Check orientation congruent with rel. to staff.
@@ -824,17 +883,26 @@ class PitchInferenceEngine(object):
                         # change back to on-LL.
                         if (dtop > dbottom) and not is_above_staff:
                             on_leger_line = True
-                            logger.debug('Notehead in LL space with wrong orientation '
-                                          'w.r.t. staff:'
-                                          ' {0}'.format(notehead.id))
+                            logger.debug(
+                                "Notehead in LL space with wrong orientation "
+                                "w.r.t. staff:"
+                                " {0}".format(notehead.id)
+                            )
                         if (dbottom > dtop) and is_above_staff:
                             on_leger_line = True
-                            logger.debug('Notehead in LL space with wrong orientation '
-                                          'w.r.t. staff:'
-                                          ' {0}'.format(notehead.id))
+                            logger.debug(
+                                "Notehead in LL space with wrong orientation "
+                                "w.r.t. staff:"
+                                " {0}".format(notehead.id)
+                            )
 
                 # Notehead interlaced with leger line, notehead on top
-                elif notehead.top < closest_ll.top <= notehead.bottom <= closest_ll.bottom:
+                elif (
+                    notehead.top
+                    < closest_ll.top
+                    <= notehead.bottom
+                    <= closest_ll.bottom
+                ):
                     # dtop = closest_ll.top - notehead.top
                     # dbottom = max(notehead.bottom - closest_ll.top, 1)
                     # if float(dbottom) / float(dtop) \
@@ -842,7 +910,12 @@ class PitchInferenceEngine(object):
                     on_leger_line = False
 
                 # Notehead interlaced with leger line, leger line on top
-                elif closest_ll.top <= notehead.top <= closest_ll.bottom < notehead.bottom:
+                elif (
+                    closest_ll.top
+                    <= notehead.top
+                    <= closest_ll.bottom
+                    < notehead.bottom
+                ):
                     # dtop = max(closest_ll.bottom - notehead.top, 1)
                     # dbottom = notehead.bottom - closest_ll.bottom
                     # if float(dtop) / float(dbottom) \
@@ -850,11 +923,16 @@ class PitchInferenceEngine(object):
                     on_leger_line = False
 
                 else:
-                    raise ValueError('Strange notehead {0} vs. leger line {1}'
-                                     ' situation: bbox notehead {2}, LL {3}'
-                                     ''.format(notehead.id, closest_ll.id,
-                                               notehead.bounding_box,
-                                               closest_ll.bounding_box))
+                    raise ValueError(
+                        "Strange notehead {0} vs. leger line {1}"
+                        " situation: bbox notehead {2}, LL {3}"
+                        "".format(
+                            notehead.id,
+                            closest_ll.id,
+                            notehead.bounding_box,
+                            closest_ll.bounding_box,
+                        )
+                    )
 
             delta = (2 * n_lls - 1) + 5
             if not on_leger_line:
@@ -870,12 +948,14 @@ class PitchInferenceEngine(object):
 
             # Count how far from the current staffline we are.
             #  - Collect staffline objects from the current staff
-            all_staffline_objects = self.__children(current_staff,
-                                                    I.STAFFLINE_CLASS_NAMES)
+            all_staffline_objects = self.__children(
+                current_staff, I.STAFFLINE_CLASS_NAMES
+            )
 
             #  - Determine their ordering, top to bottom
-            sorted_staffline_objects = sorted(all_staffline_objects,
-                                              key=lambda x: (x.top + x.bottom) / 2.)
+            sorted_staffline_objects = sorted(
+                all_staffline_objects, key=lambda x: (x.top + x.bottom) / 2.0
+            )
 
             delta = None
             for i, s in enumerate(sorted_staffline_objects):
@@ -883,17 +963,30 @@ class PitchInferenceEngine(object):
                     delta = 5 - i
 
             if delta is None:
-                raise ValueError('Notehead {0} attached to staffline {1},'
-                                 ' which is however not a child of'
-                                 ' the notehead\'s staff {2}!'
-                                 ''.format(notehead.id, current_staffline.id,
-                                           current_staff.id))
+                raise ValueError(
+                    "Notehead {0} attached to staffline {1},"
+                    " which is however not a child of"
+                    " the notehead's staff {2}!"
+                    "".format(notehead.id, current_staffline.id, current_staff.id)
+                )
 
             return delta
 
+        elif len(staffline_objects) == 0:
+            if self.pitch_state.staffline_delta_from_mask_count == 0:
+                logger.warning(
+                    f"{notehead} is not attached to any staffline/staffspace! "
+                    "Staffline delta will be computed from relative position of notehead to staff mask. "
+                    "This warning will be suppressed processing following noteheads."
+                )
+            self.pitch_state.staffline_delta_from_mask_count += 1
+
+            return staffline_delta_from_staff_mask(current_staff, notehead)
         else:
-            raise ValueError(f'{notehead} attached to more than one'
-                             f' staffline/staffspace!, {staffline_objects}')
+            raise ValueError(
+                f"{notehead} attached to more than one"
+                f" staffline/staffspace or none!, {staffline_objects}"
+            )
 
     def process_measure_separator(self, measure_separator):
         self.pitch_state.reset_inline_accidentals()
@@ -907,18 +1000,22 @@ class PitchInferenceEngine(object):
         # Check for staffline children
         stafflines = self.__children(clef, class_names=I.STAFFLINE_CLASS_NAMES)
         if len(stafflines) == 0:
-            logger.warning('Clef {0} not connected to any staffline, assuming default'
-                         ' position'.format(clef.id))
+            logger.warning(
+                "Clef {0} not connected to any staffline, assuming default"
+                " position".format(clef.id)
+            )
             self.pitch_state.init_base_pitch(clef=clef)
         else:
             # Compute clef staffline delta from middle staffline.
             delta = self.staffline_delta(clef)
-            logger.debug('Clef {0}: computed staffline delta {1}'
-                         ''.format(clef.id, delta))
+            logger.debug(
+                "Clef {0}: computed staffline delta {1}".format(clef.id, delta)
+            )
             self.pitch_state.init_base_pitch(clef=clef, delta=delta)
 
-    def _collect_symbols_for_pitch_inference(self, nodes: list[Node],
-                                             ignore_nonstaff=True):
+    def _collect_symbols_for_pitch_inference(
+        self, nodes: list[Node], ignore_nonstaff=True
+    ):
         """
         Extract all symbols from the document relevant for pitch
         inference and index them in the Engine's temp data structures.
@@ -939,13 +1036,18 @@ class PitchInferenceEngine(object):
         # Collect clefs and key signatures per staff.
         self.clefs = graph.filter_vertices(I.CLEF_CLASS_NAMES)
         if ignore_nonstaff:
-            self.clefs = [c for c in self.clefs if graph.has_children(c, [C.Staves.STAFF])]
+            self.clefs = [
+                c for c in self.clefs if graph.has_children(c, [C.Staves.STAFF])
+            ]
         logger.debug(f"Found {len(self.clefs)} clefs.")
 
         self.key_signatures = graph.filter_vertices(C.KeySignature.KEY_SIGNATURE)
         if ignore_nonstaff:
-            self.key_signatures = [c for c in self.key_signatures
-                                   if graph.has_children(c, [C.Staves.STAFF])]
+            self.key_signatures = [
+                c
+                for c in self.key_signatures
+                if graph.has_children(c, [C.Staves.STAFF])
+            ]
         logger.debug(f"Found {len(self.key_signatures)} key signatures.")
 
         self.clef_to_staff_map = {}
@@ -959,8 +1061,10 @@ class PitchInferenceEngine(object):
                 self.clef_to_staff_map[c.id] = s
                 self.staff_to_clef_map[s.id].append(c)
             else:
-                logger.warning('Clef {0} has no staff attached! Will not be'
-                                ' part of pitch inference.'.format(c.id))
+                logger.warning(
+                    "Clef {0} has no staff attached! Will not be"
+                    " part of pitch inference.".format(c.id)
+                )
             continue
 
         self.key_to_staff_map = {}
@@ -973,15 +1077,20 @@ class PitchInferenceEngine(object):
                 self.key_to_staff_map[k.id] = s
                 self.staff_to_key_map[s.id].append(k)
             else:
-                logger.warning('Key signature {0} has no staff attached! Will not be'
-                                ' part of pitch inference.'.format(k.id))
+                logger.warning(
+                    "Key signature {0} has no staff attached! Will not be"
+                    " part of pitch inference.".format(k.id)
+                )
                 continue
 
         # Collect measure separators.
         self.measure_separators = graph.filter_vertices(C.Barlines.MEASURE_SEPARATOR)
         if ignore_nonstaff:
-            self.measure_separators = [c for c in self.measure_separators
-                                       if graph.has_children(c, [C.Staves.STAFF])]
+            self.measure_separators = [
+                c
+                for c in self.measure_separators
+                if graph.has_children(c, [C.Staves.STAFF])
+            ]
         logger.debug(f"Found {len(self.measure_separators)} measure separators.")
 
         self.staff_to_msep_map = collections.defaultdict(list)
@@ -993,11 +1102,11 @@ class PitchInferenceEngine(object):
                 # Collect accidentals per notehead.
 
         # Collect noteheads.
-        self.noteheads = [c for c in nodes
-                          if c.class_name in I.NOTEHEAD_CLASS_NAMES]
+        self.noteheads = [c for c in nodes if c.class_name in I.NOTEHEAD_CLASS_NAMES]
         if ignore_nonstaff:
-            self.noteheads = [c for c in self.noteheads
-                              if graph.has_children(c, [C.Staves.STAFF])]
+            self.noteheads = [
+                c for c in self.noteheads if graph.has_children(c, [C.Staves.STAFF])
+            ]
         logger.debug(f"Found {len(self.noteheads)} noteheads.")
 
         self.staff_to_noteheads_map = collections.defaultdict(list)
@@ -1009,22 +1118,31 @@ class PitchInferenceEngine(object):
         """
         Retrieve the children of the given Node ``c`` that have class in ``class_names``.
         """
-        return [self.id_to_node_mapping[o] for o in c.outlinks
-                if self.id_to_node_mapping[o].class_name in class_names]
+        return [
+            self.id_to_node_mapping[o]
+            for o in c.outlinks
+            if self.id_to_node_mapping[o].class_name in class_names
+        ]
 
     def __has_children(self, c: Node, class_names: list[str]) -> list[Node]:
         """
         Returns true if the given node has a least one child that has the class name in ``class_names``.
         """
-        return [self.id_to_node_mapping[o] for o in c.outlinks
-                if self.id_to_node_mapping[o].class_name in class_names]
+        return [
+            self.id_to_node_mapping[o]
+            for o in c.outlinks
+            if self.id_to_node_mapping[o].class_name in class_names
+        ]
 
     def __parents(self, c: Node, class_names: list[str]) -> list[Node]:
         """
         Retrieve the parents of the given Node ``c`` that have class in ``class_names``.
         """
-        return [self.id_to_node_mapping[i] for i in c.inlinks
-                if self.id_to_node_mapping[i].class_name in class_names]
+        return [
+            self.id_to_node_mapping[i]
+            for i in c.inlinks
+            if self.id_to_node_mapping[i].class_name in class_names
+        ]
 
     def __warning_or_error(self, message):
         if self.strategy.permissive:
