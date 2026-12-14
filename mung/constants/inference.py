@@ -78,7 +78,7 @@ class InferenceEngineConstants(C):
         C.Barlines.MEASURE_SEPARATOR,
     ]
 
-    FLAGS_CLASS_NAMES = C.Flags.ALL()
+    FLAGS_CLASS_NAMES = C.Flags.ALL() + ["flag"]
 
     BEAM_CLASS_NAMES = [
         C.NoteheadAttachments.BEAM,
