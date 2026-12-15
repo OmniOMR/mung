@@ -2,8 +2,10 @@ from mung import Node
 import math
 import numpy as np
 
+from ..logger import logger
+
 STAFF_POSITIONS_COUNT = 11
-RELATIVE_PITCHES = list(range(-5, 5 + 1))
+STAFFLINE_DELTAS = list(range(-5, 5 + 1))
 
 
 def first_and_last_one(
@@ -23,6 +25,27 @@ def first_and_last_one(
     return first, last
 
 
+def _first_and_last_strict(
+    staff: Node,
+    column_index: int,
+    one_top: int | None,
+    one_bottom: int | None,
+    strict: bool,
+) -> tuple[int, int]:
+    if one_top is None or one_bottom is None:
+        msg = (
+            f"{staff} mask is broken or empty at mask column index {column_index}, "
+            "working with bounding box height."
+        )
+
+        if strict:
+            raise ValueError(msg)
+        else:
+            logger.warning(msg)
+            return 0, staff.height
+    return one_top, one_bottom
+
+
 def clamp(value: float, min_: float, max_: float) -> float:
     """
     Clamps value between `min_` and `max_`.
@@ -36,7 +59,7 @@ def clamp_relative_pitch(value: float) -> float:
     `value` clamped to available relative pitches.
     """
 
-    return clamp(value, min_=min(RELATIVE_PITCHES), max_=max(RELATIVE_PITCHES))
+    return clamp(value, min_=min(STAFFLINE_DELTAS), max_=max(STAFFLINE_DELTAS))
 
 
 def round_away_from_zero(value: float) -> int:
@@ -47,21 +70,28 @@ def round_away_from_zero(value: float) -> int:
     return math.floor(value + 0.5) if value >= 0 else math.ceil(value - 0.5)
 
 
-def staffline_delta_from_staff_mask(staff: Node, notehead: Node) -> int:
+def staffline_delta_from_staff_mask(
+    staff: Node,
+    notehead: Node,
+    strict: bool = False,
+) -> int:
     """
     Compute staffline delta from `staff` mask a notehead position.
     """
+    assert staff.mask is not None
 
     center_top, center_left = notehead.middle
     mask_offset_left = center_left - staff.left
 
     mask_offset_left = int(clamp(mask_offset_left, 0, staff.width - 1))
 
-    assert staff.mask is not None
     mask_column = staff.mask[..., mask_offset_left]
     one_top, one_bottom = first_and_last_one(mask_column)
 
-    assert one_top is not None and one_bottom is not None
+    one_top, one_bottom = _first_and_last_strict(
+        staff, mask_offset_left, one_top, one_bottom, strict
+    )
+
     height = one_bottom - one_top
 
     segment_size = height / 8
