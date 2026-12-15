@@ -5,14 +5,14 @@ build-backend = "hatchling.build"
 [project]
 name = "mung"
 dependencies = [
-    "numpy",
-    "lxml",
-    "pytest",
-    "scikit-image",
-    "scikit-learn",
-    "matplotlib",
-    "MIDIUtil",
-    "midi2audio"
+    "numpy>=1.26.2",
+    "lxml>=4.9.3",
+    "pytest>=7.4.3",
+    "scikit-image>=0.22.0",
+    "scikit-learn>=1.5.0",
+    "matplotlib>=3.8.1",
+    "MIDIUtil>=1.2.1",
+    "midi2audio>=0.1.1",
 ]
 readme = "README.md"
 requires-python = ">=3.11"
@@ -27,3 +27,9 @@ path = "mung/_version.py"
 
 [tool.hatch.build]
 include = ["/mung", "/mung2midi", "/mung2musicxml"]
+
+[tool.ruff.lint]
+ignore = ["I001"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
