@@ -96,8 +96,16 @@ class _SceneObjectMeta(ABCMeta):
 
 @dataclass
 class SceneObject(metaclass=_SceneObjectMeta):
-    inlinks: list[Link] = field(default_factory=list, init=False, repr=False)
-    outlinks: list[Link] = field(default_factory=list, init=False, repr=False)
+    id: int | None
+    # no default_factory: __init__ must not create or overwrite these
+    inlinks: list[Link] = field(init=False, repr=False)
+    outlinks: list[Link] = field(init=False, repr=False)
+
+    def __new__(cls, *args, **kwargs):
+        obj = super().__new__(cls)
+        object.__setattr__(obj, "inlinks", [])
+        object.__setattr__(obj, "outlinks", [])
+        return obj
 
     def __setattr__(self, name: str, value: Any) -> None:
         if name == "inlinks":
@@ -128,6 +136,12 @@ class SceneObject(metaclass=_SceneObjectMeta):
         links = getattr(self, "outlinks", []) + getattr(self, "inlinks", [])
         for link in links:
             link.detach()
+
+    @property
+    def id_int(self) -> int:
+        if self.id is None:
+            raise ValueError
+        return self.id
 
     ########################
     # Relationship queries #
