@@ -8,13 +8,13 @@ from .collector import needs_graph
 
 @needs_graph
 def construct_tempo(
-        mung_tempo: Node,
-        subevents: list[Subevent],
-        graph: NotationGraph
+    mung_tempo: Node,
+    subevents: list[Subevent],
+    graph: NotationGraph,
 ) -> Optional[Tempo]:
     return _construct_score_text(
         mung_tempo,
         subevents,
         graph,
-        Tempo
+        Tempo,
     )

@@ -13,12 +13,14 @@ class TremoloBeam(GenericStartStopOnset[Subevent]):
 
     https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/tremolo/
     """
+
     marks: int
-    time_modification: ClassVar[TimeModification] = TimeModification(2, 1)
+    time_modification: TimeModification = field(
+        default_factory=lambda: TimeModification(actual=2, normal=1)
+    )
 
     def __post_init__(self) -> None:
         super().__post_init__()
         self._check_start_is_set()
         self._check_stop_is_set()
         self._check_start_stop_onset_strong()
-    

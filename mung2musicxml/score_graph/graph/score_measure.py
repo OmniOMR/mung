@@ -19,7 +19,6 @@ class ScoreMeasure(SceneObject):
     Contains all `PartMeasure`s across `Score`
     that have the same `id`.
     """
-    id: int
     part_measures: list[PartMeasure]
     is_new_system: bool
     bars: list[Barline]

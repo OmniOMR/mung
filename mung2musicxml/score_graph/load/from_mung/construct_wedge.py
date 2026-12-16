@@ -42,6 +42,7 @@ def construct_wedge(
 
     staff = min((s for s in subevents[0].staffs), key=lambda s: s.id)
     w = Wedge(
+        id=mung_hairpin.id,
         start=subevents[0],
         stop=subevents[-1],
         continue_=subevents[1:-1] if len(subevents) > 2 else None,

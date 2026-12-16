@@ -76,7 +76,7 @@ class MusicXML_ExportEngine(ExportEngine):
                 raise ValueError(self._register.report_unclosed())
 
         self._register.reset()
-        self._current_measure_registered = []
+        self._current_measure_registered = set()
 
     def create_forward(self, duration: int) -> ET.Element:
         """
@@ -124,6 +124,12 @@ class MusicXML_ExportEngine(ExportEngine):
             c, "credit-words", {"justify": "left", "valign": "top", "font-size": "12"}
         ).text = self.settings.credit.text
         return c
+
+    def xml_object_id(self, obj: SceneObject | int) -> dict[str, str]:
+        if isinstance(obj, int):
+            return {"id": str(obj)}
+        else:
+            return {"id": str(obj.id_int)}
 
     def xml_Score(self, score: Score) -> ET.Element:
         """
@@ -330,7 +336,7 @@ class MusicXML_ExportEngine(ExportEngine):
 
         https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/clef/
         """
-        c = ET.Element("clef", {"number": str(clef.number)})
+        c = ET.Element("clef", {"number": str(clef.number)} | self.xml_object_id(clef))
         ET.SubElement(c, "sign").text = clef.sign
         ET.SubElement(c, "line").text = str(clef.line)
         return c
@@ -371,6 +377,8 @@ class MusicXML_ExportEngine(ExportEngine):
                 }
             )
 
+        time.attrib.update(self.xml_object_id(time_sig))
+
         ET.SubElement(time, "beats").text = str(time_sig.numerator)
         ET.SubElement(time, "beat-type").text = str(time_sig.denominator)
         return time
@@ -381,7 +389,7 @@ class MusicXML_ExportEngine(ExportEngine):
 
         https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/key/
         """
-        xml_key = ET.Element("key")
+        xml_key = ET.Element("key", self.xml_object_id(key))
         ET.SubElement(xml_key, "fifths").text = str(key.fifths)
         return xml_key
 
@@ -397,14 +405,16 @@ class MusicXML_ExportEngine(ExportEngine):
         return time_mod
 
     def _xml_direction_base(
-        self, placement: AboveBelowToken, staff_id: int
+        self, obj_id: int, placement: AboveBelowToken, staff_id: int
     ) -> tuple[ET.Element, ET.Element]:
         """
         Create base of the direction element.
 
         Returns [direction, direction-type].
         """
-        dir = ET.Element("direction", {"placement": placement})
+        dir = ET.Element(
+            "direction", {"placement": placement} | self.xml_object_id(obj_id)
+        )
         ET.SubElement(dir, "staff").text = str(staff_id)
         dir_type = ET.SubElement(dir, "direction-type")
         return dir, dir_type
@@ -437,7 +447,7 @@ class MusicXML_ExportEngine(ExportEngine):
         output = []
         for dynamic in subevent.dynamics:
             dir, dir_type = self._xml_direction_base(
-                dynamic.placement, dynamic.staff.id
+                dynamic.id_int, dynamic.placement, dynamic.staff.id
             )
             dyn = ET.SubElement(dir_type, "dynamics")
             dyn_impl = ET.SubElement(dyn, str(dynamic.type_))
@@ -456,7 +466,7 @@ class MusicXML_ExportEngine(ExportEngine):
         staff_id = min(s.id for s in subevent.staffs)
 
         for sc in subevent.segnos:
-            dir, dir_type = self._xml_direction_base(sc.placement, staff_id)
+            dir, dir_type = self._xml_direction_base(sc.id_int, sc.placement, staff_id)
             ET.SubElement(dir_type, "segno")
             output.append(dir)
 
@@ -471,7 +481,7 @@ class MusicXML_ExportEngine(ExportEngine):
         staff_id = min(s.id for s in subevent.staffs)
 
         for sc in subevent.codas:
-            dir, dir_type = self._xml_direction_base(sc.placement, staff_id)
+            dir, dir_type = self._xml_direction_base(sc.id_int, sc.placement, staff_id)
             ET.SubElement(dir_type, "coda")
             output.append(dir)
 
@@ -486,7 +496,9 @@ class MusicXML_ExportEngine(ExportEngine):
         output = []
         for text in texts:
             if text.is_start(subevent):
-                dir, dir_type = self._xml_direction_base(text.placement, text.staff.id)
+                dir, dir_type = self._xml_direction_base(
+                    text.id_int, text.placement, text.staff.id
+                )
                 ET.SubElement(
                     dir_type, "words", self._xml_font_settings(text)
                 ).text = text.text
@@ -623,7 +635,10 @@ class MusicXML_ExportEngine(ExportEngine):
             if tie.is_let_ring:
                 xml_ties.append(
                     (
-                        ET.Element(name, {"type": TiedTypeToken.LET_RING}),
+                        ET.Element(
+                            name,
+                            {"type": TiedTypeToken.LET_RING} | self.xml_object_id(tie),
+                        ),
                         TiedTypeToken.LET_RING,
                     )
                 )
@@ -633,11 +648,21 @@ class MusicXML_ExportEngine(ExportEngine):
                 if notations:
                     attrs["placement"] = tie.placement
 
-                xml_ties.append((ET.Element(name, attrs), TiedTypeToken.START))
+                xml_ties.append(
+                    (
+                        ET.Element(name, attrs | self.xml_object_id(tie)),
+                        TiedTypeToken.START,
+                    )
+                )
 
             elif tie.is_stop(durable):
                 xml_ties.append(
-                    (ET.Element(name, {"type": TiedTypeToken.STOP}), TiedTypeToken.STOP)
+                    (
+                        ET.Element(
+                            name, {"type": TiedTypeToken.STOP} | self.xml_object_id(tie)
+                        ),
+                        TiedTypeToken.STOP,
+                    )
                 )
 
             else:
@@ -664,11 +689,15 @@ class MusicXML_ExportEngine(ExportEngine):
                         )
                     else:
                         ET.SubElement(l, "extend")
+
+                l.attrib.update(self.xml_object_id(lyric))
                 output.append(l)
+
             elif lyric.is_stop(durable.subevent) and lyric.is_extend:
                 l = ET.Element("lyric", {"number": str(lyric.lyric_level.number)})
                 ET.SubElement(l, "extend", {"type": StartStopContinueToken.STOP})
 
+                l.attrib.update(self.xml_object_id(lyric))
                 output.append(l)
 
         return output
@@ -693,14 +722,15 @@ class MusicXML_ExportEngine(ExportEngine):
                 if tuplet.placement is not None:
                     attrs["placement"] = tuplet.placement
 
-                return ET.Element("tuplet", attrs)
+                return ET.Element("tuplet", attrs | self.xml_object_id(tuplet))
 
             elif tuplet.is_stop(durable.subevent):
                 return ET.Element(
                     "tuplet",
                     {
                         "type": StartStopContinueToken.STOP,
-                    },
+                    }
+                    | self.xml_object_id(tuplet),
                 )
 
         return None
@@ -763,7 +793,8 @@ class MusicXML_ExportEngine(ExportEngine):
                             "type": StartStopContinueToken.START,
                             "placement": slur.placement,
                             "number": str(id_),
-                        },
+                        }
+                        | self.xml_object_id(slur),
                     )
                 )
             elif start_stop == StartStopContinueToken.STOP:
@@ -774,7 +805,8 @@ class MusicXML_ExportEngine(ExportEngine):
                         {
                             "type": StartStopContinueToken.STOP,
                             "number": str(id_),
-                        },
+                        }
+                        | self.xml_object_id(slur),
                     )
                 )
 
@@ -791,9 +823,15 @@ class MusicXML_ExportEngine(ExportEngine):
         assert beam is not None
 
         if beam.is_start(durable.subevent):
-            b = ET.Element("tremolo", {"type": TremoloType.START})
+            b = ET.Element(
+                "tremolo",
+                {"type": TremoloType.START} | self.xml_object_id(beam),
+            )
         elif beam.is_stop(durable.subevent):
-            b = ET.Element("tremolo", {"type": TremoloType.STOP})
+            b = ET.Element(
+                "tremolo",
+                {"type": TremoloType.STOP} | self.xml_object_id(beam),
+            )
         else:
             raise ValueError
 
@@ -803,7 +841,10 @@ class MusicXML_ExportEngine(ExportEngine):
     def xml_TremoloSingle(self, durable: Durable) -> ET.Element:
         single = durable.tremolo_single
         assert single is not None
-        s = ET.Element("tremolo", {"type": TremoloType.SINGLE})
+        s = ET.Element(
+            "tremolo",
+            {"type": TremoloType.SINGLE} | self.xml_object_id(single),
+        )
         s.text = str(single.marks)
         return s
 
@@ -815,26 +856,43 @@ class MusicXML_ExportEngine(ExportEngine):
         else:
             name = "turn"
 
-        t = ET.Element(name, {"placement": turn.placement})
+        t = ET.Element(name, {"placement": turn.placement} | self.xml_object_id(turn))
         return t
 
     def xml_Trill(self, durable: Durable) -> list[ET.Element]:
         output: list[ET.Element] = []
         trill = durable.trill
         assert trill is not None
-        output.append(ET.Element("trill-mark", {"placement": trill.placement}))
+        output.append(
+            ET.Element(
+                "trill-mark", {"placement": trill.placement} | self.xml_object_id(trill)
+            )
+        )
 
         # TODO: temporal solution
         if trill.has_wiggle:
-            output.append(ET.Element("wavy-line", {"type": "start", "number": "1"}))
-            output.append(ET.Element("wavy-line", {"type": "stop", "number": "1"}))
+            output.append(
+                ET.Element(
+                    "wavy-line",
+                    {"type": "start", "number": "1"} | self.xml_object_id(trill),
+                )
+            )
+            output.append(
+                ET.Element(
+                    "wavy-line",
+                    {"type": "stop", "number": "1"} | self.xml_object_id(trill),
+                )
+            )
 
         return output
 
     def xml_ShortTrill(self, durable: Durable) -> ET.Element:
         s_trill = durable.short_trill
         assert s_trill is not None
-        return ET.Element("inverted-mordent", {"placement": s_trill.placement})
+        return ET.Element(
+            "inverted-mordent",
+            {"placement": s_trill.placement} | self.xml_object_id(s_trill),
+        )
 
     def xml_ornaments(self, durable: Durable) -> Optional[ET.Element]:
         # TODO: MusicXML specifies that ornament element
@@ -887,7 +945,12 @@ class MusicXML_ExportEngine(ExportEngine):
         output = []
         for fermata in durable.fermatas:
             if fermata.type_ not in used_types:
-                output.append(ET.Element("fermata", {"type": str(fermata.type_)}))
+                output.append(
+                    ET.Element(
+                        "fermata",
+                        {"type": str(fermata.type_)} | self.xml_object_id(fermata),
+                    )
+                )
                 used_types.add(fermata.type_)
 
         return output
@@ -899,7 +962,7 @@ class MusicXML_ExportEngine(ExportEngine):
         if arp.direction is not None:
             attrs["direction"] = arp.direction
 
-        return ET.Element("arpeggiate", attrs)
+        return ET.Element("arpeggiate", attrs | self.xml_object_id(arp))
 
     def xml_notations(self, durable: Durable) -> Optional[ET.Element]:
         """
@@ -956,7 +1019,11 @@ class MusicXML_ExportEngine(ExportEngine):
     def xml_Articulations(self, durable: Durable) -> Optional[ET.Element]:
         articulations = ET.Element("articulations")
         for artic in durable.articulations:
-            ET.SubElement(articulations, artic.type_, {"placement": artic.placement})
+            ET.SubElement(
+                articulations,
+                artic.type_,
+                {"placement": artic.placement} | self.xml_object_id(artic),
+            )
         if len(articulations) > 0:
             return articulations
         return None
@@ -977,30 +1044,35 @@ class MusicXML_ExportEngine(ExportEngine):
         wedges = set(subevent.wedges)
 
         def _start_wedge(id_: int, wedge: Wedge) -> ET.Element:
-            dir, dir_type = self._xml_direction_base(wedge.placement, wedge.staff_id)
+            dir, dir_type = self._xml_direction_base(
+                wedge.id_int, wedge.placement, wedge.staff_id
+            )
             attrs: dict[str, str] = {"type": wedge.type_}
             # diminuendo has niente at *stop*
             # crescendo has niente at *start*
             if wedge.niente == YesNoToken.YES and wedge.type_ == WedgeType.CRESCENDO:
                 attrs["niente"] = wedge.niente
             attrs["number"] = str(id_)
-            ET.SubElement(dir_type, "wedge", attrs)
+            ET.SubElement(dir_type, "wedge", attrs | self.xml_object_id(wedge))
             return dir
 
         def _stop_wedge(id_: int, wedge: Wedge) -> ET.Element:
-            dir, dir_type = self._xml_direction_base(wedge.placement, wedge.staff_id)
+            dir, dir_type = self._xml_direction_base(
+                wedge.id_int, wedge.placement, wedge.staff_id
+            )
             attrs: dict[str, str] = {"type": WedgeDirectionType.STOP}
             # diminuendo has niente at *stop*
             # crescendo has niente at *start*
             if wedge.niente == YesNoToken.YES and wedge.type_ == WedgeType.DIMINUENDO:
                 attrs["niente"] = wedge.niente
             attrs["number"] = str(id_)
-            ET.SubElement(dir_type, "wedge", attrs)
+            ET.SubElement(dir_type, "wedge", attrs | self.xml_object_id(wedge))
             return dir
 
         for wedge in wedges:
             if wedge.is_start(subevent) and pass_name == "start":
                 id_ = self._register.ask_id_start(wedge)
+                logger.debug(f"Opening wedge {id_}")
                 output.append(_start_wedge(id_, wedge))
 
             elif wedge.is_stop(subevent) and pass_name == "stop":
@@ -1038,7 +1110,9 @@ class MusicXML_ExportEngine(ExportEngine):
 
         def _start_ottava(id_: int, ottava: Ottava) -> ET.Element:
             staff = _get_ottava_staff(ottava)
-            dir, dir_type = self._xml_direction_base(ottava.placement, staff.id)
+            dir, dir_type = self._xml_direction_base(
+                ottava.id_int, ottava.placement, staff.id
+            )
             ET.SubElement(
                 dir_type,
                 "octave-shift",
@@ -1046,13 +1120,16 @@ class MusicXML_ExportEngine(ExportEngine):
                     "type": ottava.direction,
                     "size": str(ottava.size),
                     "number": str(id_),
-                },
+                }
+                | self.xml_object_id(ottava),
             )
             return dir
 
         def _stop_ottava(id_: int, ottava: Ottava) -> ET.Element:
             staff = _get_ottava_staff(ottava)
-            dir, dir_type = self._xml_direction_base(ottava.placement, staff.id)
+            dir, dir_type = self._xml_direction_base(
+                ottava.id_int, ottava.placement, staff.id
+            )
             ET.SubElement(
                 dir_type,
                 "octave-shift",
@@ -1060,7 +1137,8 @@ class MusicXML_ExportEngine(ExportEngine):
                     "type": OctaveShiftType.STOP,
                     "size": str(ottava.size),
                     "number": str(id_),
-                },
+                }
+                | self.xml_object_id(ottava),
             )
             return dir
 
@@ -1113,7 +1191,7 @@ class MusicXML_ExportEngine(ExportEngine):
 
         is_grace = isinstance(note, GraceNote)
         is_rest = isinstance(note, Rest)
-        n = ET.Element("note")
+        n = ET.Element("note", self.xml_object_id(note))
 
         # GRACE
         if is_grace:
@@ -1162,16 +1240,16 @@ class MusicXML_ExportEngine(ExportEngine):
         if not is_rest:
             accidental = note.accidental
             if accidental is not None:
-                ET.SubElement(n, "accidental").text = accidental.type_
+                ET.SubElement(
+                    n, "accidental", self.xml_object_id(accidental)
+                ).text = accidental.type_
 
         # TIME MODIFICATION
-        if not is_grace:
-            if note.tuplet is not None:
-                n.append(self.xml_TimeModification(note.tuplet.time_modification))
+        if not is_grace and note.tuplet is not None:
+            n.append(self.xml_TimeModification(note.tuplet.time_modification))
 
-        if not is_grace and not is_rest:
-            if note.tremolo_beam is not None:
-                n.append(self.xml_TimeModification(note.tremolo_beam.time_modification))
+        if not is_grace and not is_rest and note.tremolo_beam is not None:
+            n.append(self.xml_TimeModification(note.tremolo_beam.time_modification))
 
         # STEM
         if not is_rest and note.has_stem:
@@ -1246,7 +1324,7 @@ class MusicXML_ExportEngine(ExportEngine):
                 raise ValueError
 
             self._current_measure_registered.add(beam)
-            b = ET.Element("beam", {"number": str(id_)})
+            b = ET.Element("beam", {"number": str(id_)} | self.xml_object_id(beam))
             b.text = b_value
             output.append(b)
 
@@ -1275,17 +1353,22 @@ class MusicXML_ExportEngine(ExportEngine):
                 if _repeat_alone_on_staff_in_measure(repeat):
                     ms = ET.Element("measure-style", {"number": str(repeat.number)})
                     ET.SubElement(
-                        ms, "measure-repeat", {"type": StartStopContinueToken.STOP}
+                        ms,
+                        "measure-repeat",
+                        {"type": StartStopContinueToken.STOP}
+                        | self.xml_object_id(repeat),
                     )
                     frs.append(ms)
 
-        # if measure.has_full_repeat:
         if measure.has_full_repeat:
             for repeat in (r for r in measure.subevents if isinstance(r, RepeatBar)):
                 if _repeat_alone_on_staff_in_measure(repeat):
                     ms = ET.Element("measure-style", {"number": str(repeat.number)})
                     ET.SubElement(
-                        ms, "measure-repeat", {"type": StartStopContinueToken.START}
+                        ms,
+                        "measure-repeat",
+                        {"type": StartStopContinueToken.START}
+                        | self.xml_object_id(repeat),
                     ).text = "1"
                     frs.append(ms)
 
@@ -1369,7 +1452,9 @@ class MusicXML_ExportEngine(ExportEngine):
                 else:
                     number = ",".join(str(n) for n in volta.numbers)
 
-                barline = ET.Element("barline", {"location": location})
+                barline = ET.Element(
+                    "barline", {"location": location} | self.xml_object_id(barline)
+                )
                 ET.SubElement(
                     barline, "ending", {"number": number, "type": start_stop}
                 ).text = volta.text
@@ -1568,7 +1653,7 @@ class MusicXML_ExportEngine(ExportEngine):
                             continue
 
                         assert subevent.in_measure_onset >= current_onset, (
-                            f"{subevent.in_measure_onset}, {current_onset}"
+                            f"{[d.id for d in subevent.all_durables]} {subevent.in_measure_onset}, {current_onset}"
                         )
                         # there exists a space between last and current subevent
                         if current_onset < subevent.in_measure_onset:
@@ -1614,17 +1699,19 @@ class MusicXML_ExportEngine(ExportEngine):
             )
             if self.settings.error_handling.skip_broken_measure:
                 logger.warning(msg, exc_info=True)
-                
+
                 # Remove open spanners that were opened by this measure,
                 # the measure is broken and these spanners will never be
                 # open / closed again.
                 # Assume that there are no spanners going through multiple
                 # measure inside this measure.
                 for reg in self._current_measure_registered:
-                    logger.warning(f"Removing {object.__repr__(reg)} from {type(self._register).__name__} because of broken measure.")
+                    logger.warning(
+                        f"Removing {object.__repr__(reg)} from {type(self._register).__name__} because of broken measure."
+                    )
                     self._register.force_free_record(reg)
                 self._current_measure_registered.clear()
-                    
+
                 m = self._add_empty_measure(m, measure)
                 return m
             else:

@@ -1,7 +1,8 @@
 from mung import Node, NotationGraph
 from mung.graph import infer_vertical_object_placement_relative_to_notes
 
-from typing import Iterable, Optional, Type, TypeVar
+from typing import Optional, TypeVar
+from collections.abc import Iterable
 from ....logger import logger
 from ...graph import Subevent, AboveBelowToken
 from ...graph.interface import ScoreText
@@ -11,10 +12,7 @@ T = TypeVar("T", bound=ScoreText)
 
 
 def _construct_score_text(
-    mung_text: Node,
-    subevents: Iterable[Subevent],
-    graph: NotationGraph,
-    type_: Type[T]
+    mung_text: Node, subevents: Iterable[Subevent], graph: NotationGraph, type_: type[T]
 ) -> Optional[T]:
 
     if mung_text.text_transcription is None:
@@ -29,5 +27,9 @@ def _construct_score_text(
     assert start is not None
 
     return type_(
-        start=start, stop=stop, text=mung_text.text_transcription, placement=placement
+        id=mung_text.id,
+        start=start,
+        stop=stop,
+        text=mung_text.text_transcription,
+        placement=placement,
     )

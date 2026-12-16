@@ -14,4 +14,4 @@ def construct_segno(
         infer_vertical_object_placement_relative_to_notes(mung_segno, graph)
     )
 
-    return Segno(subevent, placement)
+    return Segno(mung_segno.id, subevent, placement)

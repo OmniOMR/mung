@@ -1,4 +1,3 @@
-from collections import defaultdict
 from mung import Node, NotationGraph
 from mung.constants import (
     ClassNameConstants as C,
@@ -7,7 +6,6 @@ from mung.constants import (
 
 from ...graph import *
 from ....logger import logger
-from .utils import get_pitch, get_duration_beats, get_duration_beats_w_m, get_onset_beats
 from .construct_note import construct_note
 from .construct_rest import construct_rest
 from .construct_repeat import construct_repeat

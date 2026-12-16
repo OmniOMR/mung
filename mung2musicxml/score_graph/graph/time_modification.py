@@ -1,14 +1,13 @@
 from fractions import Fraction
 from dataclasses import dataclass
 
-from .scene_object import SceneObject
-
 
 @dataclass(eq=True)
-class TimeModification(SceneObject):
+class TimeModification:
     """
     https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/time-modification/
     """
+
     actual: int
     normal: int
 

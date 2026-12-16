@@ -11,7 +11,11 @@ def _bar_to_barline_or_repeat(
         assert bs.bf is not None and bs.wing is not None
         if location != LRM.MIDDLE:
             return RepeatBarline(
-                style=bs.style, location=location, bf=bs.bf, winged=bs.wing
+                id=None,
+                style=bs.style,
+                location=location,
+                bf=bs.bf,
+                winged=bs.wing,
             )
         # is on left
         # repeat can be outputted as "middle", but when
@@ -19,11 +23,16 @@ def _bar_to_barline_or_repeat(
         elif limit_onset == Fraction(0):
             location = LRM.LEFT
             return RepeatBarline(
-                style=bs.style, location=location, bf=bs.bf, winged=bs.wing
+                id=None,
+                style=bs.style,
+                location=location,
+                bf=bs.bf,
+                winged=bs.wing,
             )
         # is truly in the middle
         else:
             return RepeatBarline(
+                id=None,
                 style=bs.style,
                 location=location,
                 bf=bs.bf,
@@ -31,7 +40,11 @@ def _bar_to_barline_or_repeat(
                 fractional_onset_=bs.onset,
             )
 
-    return Barline(bs.style, location)
+    return Barline(
+        id=None,
+        style=bs.style,
+        location=location,
+    )
 
 
 def _assert_onset(onset: Fraction | None) -> Fraction:

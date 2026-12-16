@@ -1,5 +1,5 @@
 from collections import defaultdict
-from typing import Iterable
+from collections.abc import Iterable
 from itertools import chain
 
 from mung import Node, NotationGraph
@@ -60,6 +60,7 @@ def _construct_grace_note(mung_note: Node, graph: NotationGraph) -> GraceNote:
         stem_orientation = StemValueToken.default()
 
     n = GraceNote(
+        id=mung_note.id,
         type_=note_type,
         fractional_onset_=get_onset_beats(mung_note),
         pitch=get_pitch(mung_note),
@@ -108,6 +109,7 @@ def construct_grace_notes_for_durable(
                     slur_or_tie = min(slurs_ties, key=lambda st: st.id)
 
             gc = GraceChord(
+                id=None,
                 notes=c,
                 parent=parent,
             )
@@ -115,7 +117,10 @@ def construct_grace_notes_for_durable(
             if slur_or_tie is not None:
                 with _construction_guard(slur_or_tie, GraceSlur, False):
                     gs = GraceSlur(
-                        start=gc, stop=parent, placement=AboveBelowToken.BELOW
+                        id=slur_or_tie.id,
+                        start=gc,
+                        stop=parent,
+                        placement=AboveBelowToken.BELOW,
                     )
 
             for beam in beams:

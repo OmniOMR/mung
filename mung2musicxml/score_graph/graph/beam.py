@@ -20,13 +20,21 @@ class Beam(GenericStartStopContinueOnset[Subevent]):
         super().__post_init__()
         self._check_start_is_set()
         self._check_continue_onset_strong()
+        self._check_voices()
         self._beam_value_mapping = self._compute_beam_values()
 
     def _check_onsets(self) -> None:
         onsets = [s.in_measure_fractional_onset for s in self.all]
-        assert len(onsets) == len(
-            set(onsets)
-        ), f"Onsets for all subevents inside beam must differ, {onsets}"
+        assert len(onsets) == len(set(onsets)), (
+            f"Onsets for all subevents inside beam must differ, {onsets}"
+        )
+
+    def _check_voices(self) -> None:
+        voices = {s.voice.id for s in self.all}
+        if len(voices) > 1:
+            raise AssertionError(
+                f"All subevents inside a beam must have the same voices id, {voices}"
+            )
 
     def _get_start_beams(self) -> list:
         assert self.start is not None

@@ -4,12 +4,13 @@ from mung.constants import (
 )
 
 from ...graph import *
-from .utils import  get_duration_beats, get_duration_beats_w_m, get_onset_beats
+from .utils import get_duration_beats, get_duration_beats_w_m, get_onset_beats
 from .construct_dots import construct_dots_for_durable_like
 
 
 def construct_rest(durable: Node, graph: NotationGraph) -> Rest:
     r = Rest(
+        id=durable.id,
         fractional_duration_=get_duration_beats(durable),
         type_=_rest_type_from_node(durable),
         fractional_onset_=get_onset_beats(durable),

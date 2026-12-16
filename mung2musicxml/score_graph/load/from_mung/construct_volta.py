@@ -103,6 +103,7 @@ def construct_volta(
     )
     score_measures.sort(key=lambda sm: sm.id)
     return Volta(
+        id=mung_volta.id,
         start=score_measures[0],
         stop=score_measures[-1],
         text=text,

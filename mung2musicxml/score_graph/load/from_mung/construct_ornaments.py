@@ -40,7 +40,7 @@ def construct_turn(
         return mung_turn.class_name == C.Ornaments.ORNAMENT_TURN_INVERTED
 
     sub, placement = _ornament_base(mung_turn, subevents, graph)
-    return Turn(sub, placement, _is_inverted(mung_turn))
+    return Turn(mung_turn.id, sub, placement, _is_inverted(mung_turn))
 
 
 @needs_graph
@@ -52,7 +52,7 @@ def construct_trill(
         return graph.has_children(mung_trill, class_filter=C.Ornaments.WIGGLE_TRILL)
 
     sub, placement = _ornament_base(mung_trill, subevents, graph)
-    return Trill(sub, placement, _has_wiggle(mung_trill, graph))
+    return Trill(mung_trill.id, sub, placement, _has_wiggle(mung_trill, graph))
 
 
 @needs_graph
@@ -60,7 +60,7 @@ def construct_short_trill(
     mung_s_trill: Node, subevents: list[Subevent], graph: NotationGraph
 ) -> ShortTrill:
     sub, placement = _ornament_base(mung_s_trill, subevents, graph)
-    return ShortTrill(sub, placement)
+    return ShortTrill(mung_s_trill.id, sub, placement)
 
 
 @needs_graph
@@ -76,4 +76,6 @@ def construct_arpeggiato(
         return None
 
     sub, placement = _ornament_base(mung_arpeggiato, subevents, graph)
-    return Arpeggiato(sub, placement, _name_to_direction(mung_arpeggiato))
+    return Arpeggiato(
+        mung_arpeggiato.id, sub, placement, _name_to_direction(mung_arpeggiato)
+    )

@@ -33,6 +33,7 @@ def construct_ottava(
     )
 
     return Ottava(
+        id=mung_ottava.id,
         start=subevents[0],
         stop=subevents[-1],
         continue_=subevents[1:-1] if len(subevents) > 2 else None,

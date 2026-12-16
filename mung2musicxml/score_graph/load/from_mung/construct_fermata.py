@@ -1,9 +1,5 @@
 from mung import Node
-from ...graph import (
-    Fermata,
-    FermataOrientationToken,
-    Subevent
-)
+from ...graph import Fermata, FermataOrientationToken, Subevent
 from .collector import single_subevent
 
 
@@ -19,4 +15,8 @@ def _match_name_to_orientation(name: str) -> FermataOrientationToken:
 
 @single_subevent
 def construct_fermata(mung_fermata: Node, sub: Subevent) -> Fermata:
-    return Fermata(sub, _match_name_to_orientation(mung_fermata.class_name))
+    return Fermata(
+        id=mung_fermata.id,
+        parent=sub,
+        type_=_match_name_to_orientation(mung_fermata.class_name),
+    )

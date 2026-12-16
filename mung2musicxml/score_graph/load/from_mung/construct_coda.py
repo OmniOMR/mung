@@ -11,4 +11,4 @@ def construct_coda(mung_coda: Node, subevent: Subevent, graph: NotationGraph) ->
         infer_vertical_object_placement_relative_to_notes(mung_coda, graph)
     )
 
-    return Coda(subevent, placement)
+    return Coda(mung_coda.id, subevent, placement)

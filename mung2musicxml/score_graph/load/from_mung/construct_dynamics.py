@@ -13,15 +13,22 @@ def try_match_dynamics(mung_dynamics: Node) -> DynamicsTypeToken:
     for token in DynamicsTypeToken:
         if transcription == token:
             return token
-    else:
-        return DynamicsTypeToken.OTHER_DYNAMICS
+
+    return DynamicsTypeToken.OTHER_DYNAMICS
 
 
 @needs_graph
-def construct_dynamics(mung_dynamics: Node, subs: list[Subevent], graph: NotationGraph) -> Dynamics:
-    if any(s.global_fractional_onset != next(iter(subs)).global_fractional_onset for s in subs):
-        logger.warning(f"Subevents linked to {mung_dynamics} differ in onsets, choosing the first one")
-    
+def construct_dynamics(
+    mung_dynamics: Node, subs: list[Subevent], graph: NotationGraph
+) -> Dynamics:
+    if any(
+        s.global_fractional_onset != next(iter(subs)).global_fractional_onset
+        for s in subs
+    ):
+        logger.warning(
+            f"Subevents linked to {mung_dynamics} differ in onsets, choosing the first one"
+        )
+
     sub = min(subs, key=lambda s: (s.global_fractional_onset, s.voice))
     type_ = try_match_dynamics(mung_dynamics)
 
@@ -29,6 +36,17 @@ def construct_dynamics(mung_dynamics: Node, subs: list[Subevent], graph: Notatio
         infer_vertical_object_placement_relative_to_notes(mung_dynamics, graph)
     )
     if type_ != DynamicsTypeToken.OTHER_DYNAMICS:
-        return Dynamics(sub, type_, placement)
+        return Dynamics(
+            id=mung_dynamics.id,
+            parent=sub,
+            type_=type_,
+            placement=placement,
+        )
     else:
-        return Dynamics(sub, type_, placement, mung_dynamics.text_transcription)
+        return Dynamics(
+            id=mung_dynamics.id,
+            parent=sub,
+            type_=type_,
+            placement=placement,
+            text=mung_dynamics.text_transcription,
+        )

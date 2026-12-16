@@ -1,6 +1,7 @@
 from mung import Node, NotationGraph
 
-from typing import Iterable, Optional
+from typing import Optional
+from collections.abc import Iterable
 from ...graph import DynamicsText, Subevent
 from .construct_score_text import _construct_score_text
 from .collector import needs_graph
