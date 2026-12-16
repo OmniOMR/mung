@@ -73,7 +73,7 @@ class ErrorHandlingSettings:
 
 
 @dataclass
-class MusicXMLExportSettings:
+class MusicXML_ExportSettings:
     musicxml_version: str = "4.0"
     software_name: str = f"MuNGv{LIBRARY_VERSION}"
     indent: int | str = 2

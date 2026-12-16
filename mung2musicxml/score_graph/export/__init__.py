@@ -11,5 +11,5 @@ from .to_musicxml import (
     ClefSettings,
     CreditSettings,
     TimeSignatureSettings,
-    MusicXMLExportSettings,
+    MusicXML_ExportSettings,
 )

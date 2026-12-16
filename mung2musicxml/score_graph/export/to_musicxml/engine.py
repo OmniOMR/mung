@@ -14,7 +14,7 @@ from ...graph import *
 from ...graph.interface import ScoreText
 from ..export_engine import ExportEngine
 from ..id_pool import IDPoolRegister
-from .settings import MusicXMLExportSettings
+from .settings import MusicXML_ExportSettings
 from .utils import _aggregate_mods
 
 
@@ -23,9 +23,9 @@ class MusicXML_ExportEngine(ExportEngine):
     Graph to MusicXML 4.0 exporter.
     """
 
-    def __init__(self, settings: Optional[MusicXMLExportSettings] = None) -> None:
+    def __init__(self, settings: Optional[MusicXML_ExportSettings] = None) -> None:
         if settings is None:
-            self.settings = MusicXMLExportSettings()
+            self.settings = MusicXML_ExportSettings()
         else:
             self.settings = settings
 

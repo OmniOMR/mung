@@ -3,6 +3,6 @@ from .settings import (
     CreditSettings,
     TimeSignatureSettings,
     ErrorHandlingSettings,
-    MusicXMLExportSettings,
+    MusicXML_ExportSettings,
 )
 from .engine import MusicXML_ExportEngine

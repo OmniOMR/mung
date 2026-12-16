@@ -1,5 +1,6 @@
 import argparse
 import logging
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Optional
 
@@ -8,13 +9,16 @@ from mung import NotationGraph
 from .logger import logger
 from .preprocessing.mung_path_loader import _get_name, load_mung_paths
 from .preprocessing.pipeline import MuNGPreprocessingPipeline
+from .preprocessing.snap_engines.utils import all_subclasses
 from .score_graph.export.to_musicxml import (
     ErrorHandlingSettings,
     MusicXML_ExportEngine,
-    MusicXMLExportSettings,
+    MusicXML_ExportSettings,
 )
-from .score_graph.load.from_mung import MuNG_LoadEngine
+from .score_graph.load.from_mung import MuNG_LoadEngine, MuNG_LoadSettings
 from .utils import is_uuid_pair
+from .score_graph.graph import SceneObject
+
 
 DEFAULT_LOCAL_DIR_UFAL: Path = Path(
     "/home/mayer/public_html/mung-studio-simple-php-backend/documents"
@@ -32,6 +36,24 @@ def setup_logging(level: str) -> None:
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
+
+
+def normalize_class_name(name: str) -> str:
+    return name.lower()
+
+
+def normalize_class_names(
+    names: Iterable[str], classes: Iterable[type[SceneObject]]
+) -> set[type[SceneObject]]:
+    output = set()
+    for name in names:
+        for c in classes:
+            if normalize_class_name(name) == normalize_class_name(c.__name__):
+                output.add(c)
+                break
+        else:
+            raise ValueError(f"Class name {name} not specified in ScoreGraph")
+    return output
 
 
 def parse_args() -> argparse.Namespace:
@@ -85,21 +107,53 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Allow spanners (ties, slurs, beams etc.) to have no start or ending durable.",
     )
+    mung_load_default_critical: list[str] = [
+        c.__name__ for c in MuNG_LoadSettings().critical_class_types
+    ]
+    parser.add_argument(
+        "-i",
+        "--include-critical",
+        nargs="*",
+        default=mung_load_default_critical,
+        help=(
+            "Class names specified will be processed as critical during ScoreGraph loading. "
+            "Class names can be specified in all lowercase, following ScoreGraph naming conventions. "
+            "When construction of critical ScoreGraph class fails, the script crashes. "
+            "For loading and conversion of predictions, using this argument empty is recommended "
+            "- no classes will be processed as critical."
+        ),
+    )
+    parser.add_argument(
+        "-e",
+        "--exclude-critical",
+        nargs="+",
+        help=(
+            "Class names specified will be excluded from critical classes during ScoreGraph loading. "
+            "Class names can be specified in all lowercase, following ScoreGraph naming conventions. "
+        ),
+        default=[],
+    )
 
     args = parser.parse_args()
 
     if args.save_preprocessed and args.output is None:
-        logger.warning("--save-preprocessed needs specified --output")
+        logger.warning("--save-preprocessed needs --output")
+
+    # process critical classes
+    all_c = all_subclasses(SceneObject)
+    args.include_critical = normalize_class_names(args.include_critical, all_c)
+    args.exclude_critical = normalize_class_names(args.exclude_critical, all_c)
+    args.critical_class_types = args.include_critical - args.exclude_critical
 
     return args
 
 
 def process_single_mung_to_musicxml(
     input_file: Path,
-    output: Optional[Path] = None,
-    pipeline: Optional[MuNGPreprocessingPipeline] = None,
-    loader: Optional[MuNG_LoadEngine] = None,
-    exporter: Optional[MusicXML_ExportEngine] = None,
+    output: Path | None = None,
+    pipeline: MuNGPreprocessingPipeline | None = None,
+    loader: MuNG_LoadEngine | None = None,
+    exporter: MusicXML_ExportEngine | None = None,
     save_preprocessed: bool = False,
 ) -> None:
     if pipeline is None:
@@ -120,7 +174,7 @@ def process_single_mung_to_musicxml(
     if output is not None:
         exporter.export_to_file(score, output)
     else:
-        exp = exporter.export(score)
+        _ = exporter.export(score)
 
 
 def count_lines_in_file(file: Path) -> int:
@@ -131,10 +185,10 @@ def count_lines_in_file(file: Path) -> int:
 
 def process_batch(
     batch_file: Path,
-    output_dir: Optional[Path] = None,
-    pipeline: Optional[MuNGPreprocessingPipeline] = None,
-    loader: Optional[MuNG_LoadEngine] = None,
-    exporter: Optional[MusicXML_ExportEngine] = None,
+    output_dir: Path | None = None,
+    pipeline: MuNGPreprocessingPipeline | None = None,
+    loader: MuNG_LoadEngine | None = None,
+    exporter: MusicXML_ExportEngine | None = None,
     save_preprocessed: bool = False,
 ) -> None:
     if pipeline is None:
@@ -163,8 +217,8 @@ def process_batch(
 
 def wrap_local_file(
     name: str,
-    local_dir: Optional[Path] = None,
-    file: Optional[str] = DEFAULT_MUNG_FILE_NAME,
+    local_dir: Path | None = None,
+    file: str | None = DEFAULT_MUNG_FILE_NAME,
 ) -> Path:
     if local_dir is None:
         local_dir = DEFAULT_LOCAL_DIR_UFAL
@@ -197,18 +251,20 @@ def main() -> None:
         args.output = Path(args.output)
 
     exporter = MusicXML_ExportEngine(
-        MusicXMLExportSettings(
+        MusicXML_ExportSettings(
             error_handling=ErrorHandlingSettings(
                 skip_broken_measure=args.skip_broken_measure,
                 permissive_unclosed_spanners=args.ignore_unclosed_spanners,
             )
         )
     )
+    loader = MuNG_LoadEngine(MuNG_LoadSettings(args.critical_class_types))
 
     if input_file.suffix == ".txt":
         process_batch(
             input_file,
             args.output,
+            loader=loader,
             exporter=exporter,
             save_preprocessed=args.save_preprocessed,
         )
@@ -216,6 +272,7 @@ def main() -> None:
         process_single_mung_to_musicxml(
             input_file,
             args.output,
+            loader=loader,
             exporter=exporter,
             save_preprocessed=args.save_preprocessed,
         )

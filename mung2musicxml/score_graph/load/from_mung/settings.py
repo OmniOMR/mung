@@ -1,11 +1,11 @@
 from dataclasses import dataclass, field
-from ...graph import SceneObject, Beam, Tuplet, TremoloBeam
-from typing import Type
+
+from ...graph import Beam, SceneObject, TremoloBeam, Tuplet
 
 
 @dataclass
-class MuNGLoaderSettings:
-    critical_classes: set[Type[SceneObject]] = field(
+class MuNG_LoadSettings:
+    critical_class_types: set[type[SceneObject]] = field(
         default_factory=lambda: {Beam, Tuplet, TremoloBeam}
     )
     measure_index_start: int = 1

@@ -1,6 +1,6 @@
 from fractions import Fraction
 from mung import Node, NotationGraph
-from typing import TypeVar, Callable, Iterable, Optional
+from typing import Optional
 from mung.constants import (
     ClassNameConstants as C,
     OnsetDataConstants as O

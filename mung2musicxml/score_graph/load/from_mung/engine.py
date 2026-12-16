@@ -22,14 +22,14 @@ from ...graph import *
 from ..load_engine import LoadEngine
 from .collector import CollectorRecord, SGObjectCollector
 from .constructors import *
-from .settings import MuNGLoaderSettings
+from .settings import MuNG_LoadSettings
 from .utils import _log_object_creation, get_onset_beats, get_voice
 
 
 class MuNG_LoadEngine(LoadEngine):
-    def __init__(self, settings: MuNGLoaderSettings | None = None) -> None:
+    def __init__(self, settings: MuNG_LoadSettings | None = None) -> None:
         self._btsi = BasicTimeSignatureInterpreter()
-        self._settings = settings if settings is not None else MuNGLoaderSettings()
+        self._settings = settings if settings is not None else MuNG_LoadSettings()
 
     def _get_symbols_staff(
         self, symbol: Node, mapping: dict[Node, Staff], graph: NotationGraph
@@ -224,7 +224,8 @@ class MuNG_LoadEngine(LoadEngine):
 
         # fmt: off
         subevent_collector: SGObjectCollector[Subevent] = SGObjectCollector(
-            [
+            critical_class_type=self._settings.critical_class_types,
+            records = [
                 CollectorRecord[Subevent](Beam, C.NoteheadAttachments.BEAM, construct_durable_beam),
                 CollectorRecord[Subevent](Articulation, C.Articulation.ALL(), construct_articulation),  # type: ignore
                 CollectorRecord[Subevent](Tuplet, C.Tuplets.TUPLET, construct_tuplet),
@@ -565,8 +566,10 @@ class MuNG_LoadEngine(LoadEngine):
                 bracket_type=g.bracket_type,
             )
 
-        subevent_collector.run_constructors(graph, self._settings.critical_classes)
-        durable_collector.run_constructors(graph, self._settings.critical_classes)
+        subevent_collector.run_constructors(
+            graph,
+        )
+        durable_collector.run_constructors(graph)
 
         l_to_l: defaultdict[LyricLevel, list[Lyric]] = defaultdict(list)
         for mung_lyric, subs in subevent_collector.score_objects_by(Lyric).items():
