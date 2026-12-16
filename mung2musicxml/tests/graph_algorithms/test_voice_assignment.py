@@ -149,6 +149,31 @@ class TestAssignVoicesGroups(TestCase):
         self.assertEqual(voices_bd[a], voices_bd[b])
         self.assertEqual(voices_bd[b], voices_bd[d])
 
+    def test_ignore_group_with_duplicate_onsets(self):
+        """Parallel subevents receive independent voices instead of failing."""
+        g = make_parallel_graph()
+        a, b, c = g._nodes
+
+        with self.assertLogs("mung2musicxml", level="WARNING") as logs:
+            voices = g.assign_voices(groups=[[a, b, c]])
+
+        self.assertNotEqual(voices[a], voices[b])
+        self.assertNotEqual(voices[a], voices[c])
+        self.assertNotEqual(voices[b], voices[c])
+        self.assertIn("onset 0", "\n".join(logs.output))
+
+    def test_ignore_only_invalid_generator_group(self):
+        """Invalid groups are skipped without discarding valid groups."""
+        g = make_branching_graph()
+        a, b, c, d = g._nodes
+
+        with self.assertLogs("mung2musicxml", level="WARNING") as logs:
+            voices = g.assign_voices(groups=(group for group in [[b, d], [c, d]]))
+
+        self.assertEqual(voices[b], voices[d])
+        self.assertNotEqual(voices[c], voices[d])
+        self.assertIn("assigned voices independently", "\n".join(logs.output))
+
 
 if __name__ == "__main__":
     main()

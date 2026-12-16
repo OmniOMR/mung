@@ -332,9 +332,31 @@ def assign_voices(
     voices: dict[WrapperNode, int] = {}
     if groups is None:
         groups = [[]]
-    
+    else:
+        groups = [list(group) for group in groups]
+
+    valid_groups = []
+    for group in groups:
+        nodes_by_start: defaultdict[Fraction, list[WrapperNode]] = defaultdict(list)
+        for node in group:
+            nodes_by_start[node.start].append(node)
+        duplicate_starts = {
+            start: nodes for start, nodes in nodes_by_start.items() if len(nodes) > 1
+        }
+        if duplicate_starts:
+            conflicts = "; ".join(
+                f"onset {start}: {[str(node) for node in nodes]}"
+                for start, nodes in duplicate_starts.items()
+            )
+            logger.warning(
+                "Ignoring voice-propagation group with duplicate onsets; "
+                f"its subevents will be assigned voices independently. Conflicts: {conflicts}"
+            )
+        else:
+            valid_groups.append(group)
+
     operations: list[tuple[str, dict[WrapperNode, int], tuple[WrapperNode, WrapperNode], str]] = []
-    group_mapping = build_groupmates_map(groups)
+    group_mapping = build_groupmates_map(valid_groups)
     
     # find widest place in graph
     widest_nodes = graph.schedule_and_find_width()
