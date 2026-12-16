@@ -1,66 +1,33 @@
+from collections import Counter, defaultdict
+from dataclasses import dataclass
 from fractions import Fraction
-from pathlib import Path
-from typing import Self, Any, Optional, Type
-from collections import defaultdict, Counter
 from itertools import chain
-from dataclasses import dataclass, field
-from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Self
 
-
-from mung import NotationGraph, Node
-from mung.constants import ClassNameConstants as C, InferenceEngineConstants as I
-from mung.subevents_from_nodes import subevents_from_list_of_symbols
+from mung import Node, NotationGraph
+from mung.constants import ClassNameConstants as C
+from mung.constants import InferenceEngineConstants as I
+from mung.graph import group_by_system_measure_and_system
 from mung.interpret import BasicTimeSignatureInterpreter
-from mung.graph import group_by_system_measure_and_system, group_staffs_into_systems
-from ..load_engine import LoadEngine
-from ....preprocessing.instruments import (
-    graph_to_instruments,
+from mung.subevents_from_nodes import subevents_from_list_of_symbols
+from mung2musicxml.logger import logger
+from mung2musicxml.preprocessing.instruments import (
     get_instrument_groups_from_systems,
+    graph_to_instruments,
 )
-from ...graph import *
 
-from .utils import get_voice, get_onset_beats, _log_object_creation
-from .construct_key_signature import construct_key_signature
-from .construct_time_signature import construct_time_signature
-from .construct_beam import construct_durable_beam
-from .construct_articulation import construct_articulation
-from .construct_tuplet import construct_tuplet
-from .construct_slur import construct_slur
-from .construct_tie import try_construct_tie
-from .construct_wedge import construct_wedge
-from .construct_dynamics import construct_dynamics
-from .construct_clef import construct_clef
-from .construct_tremolo import construct_tremolo_single
-from .construct_durable import construct_durable
-from .construct_fermata import construct_fermata
-from .construct_lyric import construct_lyric
-from .construct_tempo import construct_tempo
-from .construct_dynamics_text import construct_dynamics_text
-from .construct_interpretation_text import construct_interpretation_text
-from .construct_barline_mapping import compute_bar_styles
-from .construct_barlines import construct_bars_from_bar_mapping
-from .construct_volta import construct_volta
-from .construct_coda import construct_coda
-from .construct_segno import construct_segno
-from .construct_rest_text import construct_rest_text
-from .construct_ornaments import (
-    construct_turn,
-    construct_trill,
-    construct_short_trill,
-    construct_arpeggiato,
-)
-from .construct_ottava import construct_ottava
-from .construct_grace_notes import construct_grace_notes_for_durable
-
-
-from ....logger import logger
 from ....utils import find_subgraphs_bfs
-from .collector import SGObjectCollector, CollectorRecord
+from ...graph import *
+from ..load_engine import LoadEngine
+from .collector import CollectorRecord, SGObjectCollector
+from .constructors import *
 from .settings import MuNGLoaderSettings
+from .utils import _log_object_creation, get_onset_beats, get_voice
 
 
 class MuNG_LoadEngine(LoadEngine):
-    def __init__(self, settings: Optional[MuNGLoaderSettings] = None) -> None:
+    def __init__(self, settings: MuNGLoaderSettings | None = None) -> None:
         self._btsi = BasicTimeSignatureInterpreter()
         self._settings = settings if settings is not None else MuNGLoaderSettings()
 
